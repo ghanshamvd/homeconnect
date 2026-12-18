@@ -1,62 +1,109 @@
-# NestMap: real estate portal
+# HomeConnect — Real Estate Portal
 
-Buy, sell and rent property, with a map of every listing and an admin panel that approves new listings.
+A complete, responsive real estate portal for buying, selling, and renting properties — built exclusively with **100% free, no-credit-card services**.
 
-**Stack (all free):** Next.js 14, Supabase (PostgreSQL + login + photo storage), Leaflet + OpenStreetMap maps, Vercel hosting.
+## Free Tech Stack
 
-## What it does
+- **Framework:** Next.js 14 (App Router), React, Tailwind CSS
+- **Database, Auth & Storage:** Supabase (PostgreSQL + Email/Password & Magic Link Auth + `property-images` Storage bucket)
+- **Interactive Maps & Geocoding:** Leaflet + OpenStreetMap tiles + Nominatim address search (no API key required)
+- **Email Notifications:** Nodemailer with a free Gmail App Password (`/api/notify-inquiry`)
+- **Direct Messaging:** WhatsApp `wa.me` deep links with pre-filled property details
 
-- **Visitors:** browse approved listings, filter by buy/rent, city, price and bedrooms, see price pins on a map.
-- **Users:** sign up and log in, list a property (photos, details, map pin), message owners, see their own listings and incoming messages, mark a listing sold or rented.
-- **Admin panel (`/admin`):** approve, reject or delete listings, and promote or demote users. Every new listing starts as "pending" and is hidden until an admin approves it.
+---
 
-## Setup (about 15 minutes)
+## Features
 
-### 1. Create the free database
-1. Go to https://supabase.com, create a free account and a new project.
-2. Open **SQL Editor -> New query**, paste the whole of `supabase/schema.sql`, and click **Run**.
-3. Open **Project Settings -> API** and copy the *Project URL* and the *anon public* key.
-4. For easy testing, go to **Authentication -> Providers -> Email** and turn off "Confirm email". Turn it back on before going live.
+1. **Home / Browse (`/`)**: Split-screen list + sticky Leaflet map on desktop, mobile List/Map toggle, filters for Buy/Rent, City/Location, Property Type (`House`, `Apartment/Flat`, `Villa`, `Plot`, `Commercial`), Min/Max Price, and Bedrooms. Clicking a map pin highlights the matching property card; clicking a card opens the property detail page. Only `approved` listings are publicly visible.
+2. **Property Detail (`/properties/[id]`)**: Photo gallery carousel, full specifications, embedded Leaflet pin map, **Send Inquiry** form (persists to PostgreSQL + sends Nodemailer email to Admin and Owner with `reply-to` set to the buyer's email), and a **Chat on WhatsApp** button.
+3. **Authentication (`/login`, `/signup`)**: Email & Password sign-in, one-click Magic Link login, and Sign Up with `full_name` and `phone` automatically synced to `public.profiles` via a PostgreSQL trigger.
+4. **List a Property (`/list`)**: Protected route with multi-image upload to Supabase Storage (`property-images`) and an interactive Nominatim + Leaflet map pin picker. New listings default to `pending`.
+5. **User Dashboard (`/my-listings`)**: View your listings with status badges (`Pending`, `Approved`, `Rejected`, `Sold`, `Rented`), edit listings (`/my-listings/[id]/edit`), mark as `Sold`/`Rented`, delete listings, and read received buyer inquiries.
+6. **Admin Panel (`/admin`)**: Strictly restricted to users with `role = 'admin'`. Includes **Listing Requests** (`Pending`, `Approved`, `Rejected`, `All` with one-click Approve/Reject/Delete), **Users** (role management), and **Inquiries** (platform-wide inquiry overview).
 
-### 2. Run the website
+---
+
+## Setup Instructions
+
+### 1. Create a Free Supabase Project
+1. Sign up at [supabase.com](https://supabase.com) and create a new project.
+2. Open **SQL Editor -> New query**, paste the entire contents of [`supabase/schema.sql`](./supabase/schema.sql), and click **Run**.
+3. Go to **Project Settings -> API** and copy:
+   - `Project URL` (`NEXT_PUBLIC_SUPABASE_URL`)
+   - `anon public` key (`NEXT_PUBLIC_SUPABASE_ANON_KEY`)
+   - `service_role` key (`SUPABASE_SERVICE_ROLE_KEY`)
+4. *(Optional for local testing)* Under **Authentication -> Providers -> Email**, you can disable "Confirm email" to test signups immediately.
+
+### 2. Create a Free Gmail App Password (for Email Alerts)
+1. Enable **2-Step Verification** on your Google Account.
+2. Visit **Google Account -> Security -> App passwords** and generate an App Password for Mail.
+3. Save your Gmail address (`GMAIL_USER`) and 16-character App Password (`GMAIL_APP_PASSWORD`).
+
+### 3. Configure Environment Variables
+Copy `.env.local.example` to `.env.local` and fill in your credentials:
+
+```bash
+cp .env.local.example .env.local
+```
+
+Required variables:
+- `NEXT_PUBLIC_SUPABASE_URL`
+- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+- `SUPABASE_SERVICE_ROLE_KEY`
+- `GMAIL_USER`
+- `GMAIL_APP_PASSWORD`
+- `ADMIN_EMAIL`
+- `NEXT_PUBLIC_SITE_URL`
+
+### 4. Install & Run Locally
+
 ```bash
 npm install
-cp .env.local.example .env.local     # then paste your URL and anon key into .env.local
 npm run dev
 ```
-Open http://localhost:3000
 
-### 3. Make yourself the admin
-1. Sign up on the website with your email.
-2. In the Supabase SQL Editor, run (with your email):
+Visit [http://localhost:3000](http://localhost:3000).
+
+### 5. Promote Your Account to Admin
+1. Sign up on `/signup` with your email address.
+2. In the **Supabase SQL Editor**, run the following query (replacing `you@example.com` with your email):
+
 ```sql
-update public.profiles set role = 'admin'
-  where id = (select id from auth.users where email = 'you@example.com');
-```
-3. Reload the site. An **Admin** link appears in the top bar.
-
-### 4. Put it online (free)
-Push the folder to GitHub, import it on https://vercel.com, and add the same two environment variables
-(`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`) in the Vercel project settings.
-
-## Project layout
-
-```
-app/page.js                  Browse page: filters + list + map
-app/properties/[id]/page.js  Property detail, gallery, map, message form
-app/list-property/page.js    Listing form with photo upload and map pin picker
-app/my-listings/page.js      Owner's listings and received messages
-app/admin/page.js            Admin panel (listings and users)
-app/login, app/signup        Authentication pages
-components/                  Navbar, PropertyCard, MapView, MapPicker
-lib/                         Supabase client, auth hook, price formatting
-supabase/schema.sql          Tables, security rules, photo storage, admin setup
+update public.profiles
+set role = 'admin'
+where id = (select id from auth.users where email = 'you@example.com');
 ```
 
-## Good to know
+3. Refresh HomeConnect — the **Admin** link will now appear in the top navigation bar and `/admin` will be unlocked.
 
-- **Currency:** change `CURRENCY` and `LOCALE` in `lib/format.js` (default INR / en-IN).
-- **Security:** access rules are enforced in the database (row level security), not just in the pages. Only admins can approve listings or change roles, and users can only touch their own data.
-- **Maps:** OpenStreetMap tiles and Nominatim address search are free but meant for light use. For heavy traffic, switch to a paid tile provider.
-- **Editing a listing** is not built yet. Owners can delete and re-submit, or an admin can edit in the Supabase table editor.
-- **Free tier limits:** Supabase pauses free projects after about a week of no activity (they can be resumed from the dashboard).
+---
+
+## Project Structure
+
+```text
+app/
+  page.js                      # Browse page (filters, split list + Leaflet map)
+  properties/[id]/page.js      # Property detail, carousel, map, inquiry form, WhatsApp
+  list/page.js                 # Protected property submission form
+  my-listings/page.js          # User dashboard & received inquiries
+  my-listings/[id]/edit/page.js# Edit owned property listing
+  admin/page.js                # Admin panel (Listings, Users, Inquiries)
+  login/page.js                # Email/Password + Magic Link login
+  signup/page.js               # Signup with name & phone
+  api/notify-inquiry/route.js  # Nodemailer Gmail alert endpoint
+components/
+  Navbar.js                    # Responsive navigation bar
+  PropertyCard.js              # Property summary card
+  PropertyForm.js              # Shared create/edit property form
+  MapView.js                   # Leaflet map with price pins (SSR-safe)
+  MapPicker.js                 # Leaflet + Nominatim location picker (SSR-safe)
+  ToastProvider.js             # Toast notification system
+lib/
+  supabase.js                  # Supabase client
+  useAuth.js                   # Auth & profile hook
+  format.js                    # Currency & compact price formatting
+  constants.js                 # Property types, status badges, WhatsApp helper
+supabase/
+  schema.sql                   # Complete PostgreSQL schema, triggers, RLS & Storage
+.env.local.example             # Environment variable template
+```

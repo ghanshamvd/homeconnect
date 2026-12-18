@@ -1,22 +1,28 @@
 import './globals.css';
 import 'leaflet/dist/leaflet.css';
-import { Bricolage_Grotesque, Figtree } from 'next/font/google';
 import Navbar from '@/components/Navbar';
-
-const display = Bricolage_Grotesque({ subsets: ['latin'], variable: '--font-display' });
-const body = Figtree({ subsets: ['latin'], variable: '--font-body' });
+import { ToastProvider } from '@/components/ToastProvider';
 
 export const metadata = {
-  title: 'NestMap: buy, sell and rent property on the map',
-  description: 'Browse homes, flats and plots for sale or rent, see exactly where they are, and list your own property.',
+  title: 'HomeConnect — Buy, Sell & Rent Properties',
+  description:
+    'Discover verified homes, apartments, villas, plots, and commercial properties on an interactive map. Direct inquiries and WhatsApp connect.',
+};
+
+export const viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  themeColor: '#13232c',
 };
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="en" className={`${display.variable} ${body.variable}`}>
-      <body>
-        <Navbar />
-        <main>{children}</main>
+    <html lang="en" className="overflow-x-hidden">
+      <body className="min-h-screen flex flex-col overflow-x-hidden bg-slate-50 text-slate-900 font-sans">
+        <ToastProvider>
+          <Navbar />
+          <main className="flex-1">{children}</main>
+        </ToastProvider>
       </body>
     </html>
   );

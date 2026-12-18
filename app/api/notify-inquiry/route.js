@@ -3,111 +3,162 @@ import { createClient } from '@supabase/supabase-js';
 
 export const runtime = 'nodejs';
 
-// Escape user text before putting it in an HTML email
+// Escape user-provided strings before embedding into HTML emails
 const esc = (s = '') =>
-  String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  String(s).replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  }[c]));
 
 export async function POST(request) {
-  const missing = ['NEXT_PUBLIC_SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'GMAIL_USER', 'GMAIL_APP_PASSWORD', 'ADMIN_EMAIL']
-    .filter((k) => !process.env[k]);
+  const missing = [
+    'NEXT_PUBLIC_SUPABASE_URL',
+    'SUPABASE_SERVICE_ROLE_KEY',
+    'GMAIL_USER',
+    'GMAIL_APP_PASSWORD',
+    'ADMIN_EMAIL',
+  ].filter((k) => !process.env[k]);
+
   if (missing.length) {
-    return Response.json({ error: `Email is not set up. Missing: ${missing.join(', ')}` }, { status: 500 });
+    return Response.json(
+      { error: `Email notifications are not configured. Missing: ${missing.join(', ')}` },
+      { status: 500 }
+    );
   }
 
-  const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY, {
-    auth: { persistSession: false },
-  });
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
+    .trim()
+    .replace(/\/rest\/v1\/?$/, '')
+    .replace(/\/+$/, '');
+
+  const admin = createClient(
+    supabaseUrl,
+    process.env.SUPABASE_SERVICE_ROLE_KEY.trim(),
+    { auth: { persistSession: false } }
+  );
 
   let claimedId = null;
+
   try {
-    const token = (request.headers.get('authorization') || '').replace('Bearer ', '');
+    const authHeader = request.headers.get('authorization') || '';
+    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     const { inquiryId } = await request.json();
-    if (!token || !inquiryId) return Response.json({ error: 'Bad request' }, { status: 400 });
 
-    // 1. Who is calling? (verified by Supabase, cannot be faked)
-    const { data: userData, error: userError } = await admin.auth.getUser(token);
-    if (userError || !userData?.user) return Response.json({ error: 'Not logged in' }, { status: 401 });
-    const buyer = userData.user;
+    if (!inquiryId) {
+      return Response.json({ error: 'Missing inquiryId' }, { status: 400 });
+    }
 
-    // 2. Load the message and its property
-    const { data: inquiry } = await admin
+    // 1. Load inquiry and linked property
+    const { data: inquiry, error: inquiryError } = await admin
       .from('inquiries')
       .select('*, properties(id, title, city, owner_id)')
       .eq('id', inquiryId)
       .single();
-    if (!inquiry || inquiry.sender_id !== buyer.id) {
-      return Response.json({ error: 'Not allowed' }, { status: 403 });
+
+    if (inquiryError || !inquiry) {
+      return Response.json({ error: 'Inquiry not found' }, { status: 404 });
     }
 
-    // 3. Make sure each message is emailed only once
+    // 2. If the inquiry belongs to a signed-in sender, verify caller identity
+    let callerEmail = '';
+    if (token) {
+      const { data: userData } = await admin.auth.getUser(token);
+      callerEmail = userData?.user?.email || '';
+      if (inquiry.sender_id && userData?.user?.id !== inquiry.sender_id) {
+        return Response.json({ error: 'Not allowed' }, { status: 403 });
+      }
+    } else if (inquiry.sender_id) {
+      return Response.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
+    // 3. Atomically claim this inquiry so each message sends at most one email
     const { data: claimed } = await admin
       .from('inquiries')
       .update({ notified_at: new Date().toISOString() })
       .eq('id', inquiryId)
       .is('notified_at', null)
       .select('id');
-    if (!claimed?.length) return Response.json({ ok: true, skipped: 'already sent' });
+
+    if (!claimed?.length) {
+      return Response.json({ ok: true, skipped: 'already sent' });
+    }
     claimedId = inquiryId;
 
-    // 4. Work out who gets the email
+    // 4. Resolve recipients: Admin + Property Owner
     const recipients = new Set([process.env.ADMIN_EMAIL]);
     if (process.env.NOTIFY_OWNER !== 'false' && inquiry.properties?.owner_id) {
       const { data: ownerData } = await admin.auth.admin.getUserById(inquiry.properties.owner_id);
-      if (ownerData?.user?.email) recipients.add(ownerData.user.email);
+      if (ownerData?.user?.email) {
+        recipients.add(ownerData.user.email);
+      }
     }
 
-    // 5. Send it
-    const site = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
+    // 5. Build and send email via Nodemailer (Gmail App Password)
+    const site = (process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000').replace(/\/$/, '');
     const property = inquiry.properties || {};
-    const link = `${site}/properties/${property.id}`;
-    const siteName = process.env.SITE_NAME || 'Property enquiries';
+    const propertyLink = `${site}/properties/${property.id}`;
+    const buyerName = inquiry.buyer_name || inquiry.sender_name || 'Interested Buyer';
+    const buyerPhone = inquiry.buyer_phone || inquiry.sender_phone || '-';
+    const buyerEmail = inquiry.buyer_email || callerEmail || '';
 
     const text = [
-      `New enquiry about: ${property.title}${property.city ? ' (' + property.city + ')' : ''}`,
+      `New HomeConnect Inquiry: ${property.title}${property.city ? ` (${property.city})` : ''}`,
       '',
-      `Name: ${inquiry.sender_name || '-'}`,
-      `Phone: ${inquiry.sender_phone || '-'}`,
-      `Email: ${buyer.email}`,
+      `Buyer Name: ${buyerName}`,
+      `Phone: ${buyerPhone}`,
+      `Email: ${buyerEmail || '-'}`,
       '',
       'Message:',
       inquiry.message,
       '',
-      `View the property: ${link}`,
+      `View Property: ${propertyLink}`,
     ].join('\n');
 
     const html = `
-      <div style="font-family:Arial,sans-serif;max-width:560px">
-        <h2 style="margin:0 0 8px">New enquiry</h2>
-        <p style="margin:0 0 16px">About <a href="${esc(link)}">${esc(property.title)}</a>${property.city ? ', ' + esc(property.city) : ''}</p>
-        <table style="border-collapse:collapse">
-          <tr><td style="padding:4px 12px 4px 0;color:#666">Name</td><td>${esc(inquiry.sender_name || '-')}</td></tr>
-          <tr><td style="padding:4px 12px 4px 0;color:#666">Phone</td><td>${esc(inquiry.sender_phone || '-')}</td></tr>
-          <tr><td style="padding:4px 12px 4px 0;color:#666">Email</td><td>${esc(buyer.email)}</td></tr>
+      <div style="font-family:Arial,sans-serif;max-width:560px;color:#13232c">
+        <h2 style="margin:0 0 8px;color:#0e6b73">New HomeConnect Inquiry</h2>
+        <p style="margin:0 0 16px">
+          Property: <a href="${esc(propertyLink)}" style="color:#0e6b73;font-weight:bold">${esc(property.title)}</a>${property.city ? `, ${esc(property.city)}` : ''}
+        </p>
+        <table style="border-collapse:collapse;width:100%">
+          <tr><td style="padding:5px 12px 5px 0;color:#64748b;width:90px">Buyer Name</td><td style="font-weight:600">${esc(buyerName)}</td></tr>
+          <tr><td style="padding:5px 12px 5px 0;color:#64748b">Phone</td><td>${esc(buyerPhone)}</td></tr>
+          <tr><td style="padding:5px 12px 5px 0;color:#64748b">Email</td><td>${esc(buyerEmail || '-')}</td></tr>
         </table>
-        <p style="margin:16px 0 4px;color:#666">Message</p>
-        <div style="padding:12px;background:#f3f6f7;border-radius:6px;white-space:pre-wrap">${esc(inquiry.message)}</div>
-        <p style="margin-top:16px"><a href="${esc(link)}">Open the property</a>. You can reply to this email to answer the buyer directly.</p>
-      </div>`;
+        <p style="margin:16px 0 6px;color:#64748b;font-size:13px">Message</p>
+        <div style="padding:12px 14px;background:#f1f5f9;border-radius:8px;white-space:pre-wrap">${esc(inquiry.message)}</div>
+        <p style="margin-top:16px;font-size:13px;color:#475569">
+          <a href="${esc(propertyLink)}" style="color:#0e6b73">Open property listing</a> · Reply directly to this email to reach the buyer.
+        </p>
+      </div>
+    `;
 
     const transporter = nodemailer.createTransport({
       service: 'gmail',
-      auth: { user: process.env.GMAIL_USER, pass: process.env.GMAIL_APP_PASSWORD },
+      auth: {
+        user: process.env.GMAIL_USER,
+        pass: process.env.GMAIL_APP_PASSWORD,
+      },
     });
 
     await transporter.sendMail({
-      from: `"${siteName}" <${process.env.GMAIL_USER}>`,
+      from: `"HomeConnect" <${process.env.GMAIL_USER}>`,
       to: Array.from(recipients).join(','),
-      replyTo: buyer.email,
-      subject: `New enquiry: ${property.title}`,
+      ...(buyerEmail ? { replyTo: buyerEmail } : {}),
+      subject: `New HomeConnect Inquiry: ${property.title}`,
       text,
       html,
     });
 
     return Response.json({ ok: true });
   } catch (err) {
-    // If the email failed, allow a retry later
-    if (claimedId) await admin.from('inquiries').update({ notified_at: null }).eq('id', claimedId);
+    if (claimedId) {
+      await admin.from('inquiries').update({ notified_at: null }).eq('id', claimedId);
+    }
     console.error('notify-inquiry failed:', err);
-    return Response.json({ error: 'Could not send email' }, { status: 500 });
+    return Response.json({ error: 'Could not send email notification' }, { status: 500 });
   }
 }
