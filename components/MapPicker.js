@@ -1,22 +1,45 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
-import { Search, LocateFixed, MapPin } from 'lucide-react';
+import { Search, LocateFixed, MapPin, Layers } from 'lucide-react';
+import { INDIA_BOUNDS, INDIA_CENTER, MAP_TILE_LAYERS } from '@/lib/constants';
 
-// Interactive Leaflet map picker with free Nominatim address search and click/drag pin placement.
+// India-only interactive Leaflet map picker defaulting to Satellite view + Nominatim (India) search.
 export default function MapPicker({ value, onChange }) {
   const el = useRef(null);
   const map = useRef(null);
+  const tileGroup = useRef(null);
   const marker = useRef(null);
   const onChangeRef = useRef(onChange);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [message, setMessage] = useState('');
+  const [mapStyle, setMapStyle] = useState('satellite');
 
   useEffect(() => {
     onChangeRef.current = onChange;
   }, [onChange]);
+
+  function applyBaseTiles(style) {
+    if (!map.current || !tileGroup.current) return;
+    tileGroup.current.clearLayers();
+    if (style === 'satellite') {
+      L.tileLayer(MAP_TILE_LAYERS.satellite.imagery, {
+        maxZoom: 19,
+        attribution: MAP_TILE_LAYERS.satellite.attribution,
+      }).addTo(tileGroup.current);
+      L.tileLayer(MAP_TILE_LAYERS.satellite.labels, {
+        maxZoom: 19,
+        pane: 'overlayPane',
+      }).addTo(tileGroup.current);
+    } else {
+      L.tileLayer(MAP_TILE_LAYERS.street.url, {
+        maxZoom: 19,
+        attribution: MAP_TILE_LAYERS.street.attribution,
+      }).addTo(tileGroup.current);
+    }
+  }
 
   function place(lat, lng, zoom) {
     if (!map.current) return;
@@ -42,42 +65,53 @@ export default function MapPicker({ value, onChange }) {
 
   useEffect(() => {
     if (map.current) return;
-    const initialCenter = value ? [value.lat, value.lng] : [20.59, 78.96];
-    const initialZoom = value ? 15 : 5;
-    map.current = L.map(el.current).setView(initialCenter, initialZoom);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    const initialCenter = value ? [value.lat, value.lng] : INDIA_CENTER;
+    const initialZoom = value ? 16 : 5;
+    map.current = L.map(el.current, {
+      center: initialCenter,
+      zoom: initialZoom,
+      minZoom: 4,
       maxZoom: 19,
-      attribution: '&copy; OpenStreetMap contributors',
-    }).addTo(map.current);
+      maxBounds: INDIA_BOUNDS,
+      maxBoundsViscosity: 1.0,
+    });
+
+    tileGroup.current = L.layerGroup().addTo(map.current);
+    applyBaseTiles(mapStyle);
 
     map.current.on('click', (e) => {
       place(e.latlng.lat, e.latlng.lng);
       setMessage(`Pin placed at ${e.latlng.lat.toFixed(5)}, ${e.latlng.lng.toFixed(5)}`);
     });
 
-    if (value) place(value.lat, value.lng, 15);
+    if (value) place(value.lat, value.lng, 16);
     setTimeout(() => map.current && map.current.invalidateSize(), 150);
 
     return () => {
       map.current?.remove();
       map.current = null;
+      tileGroup.current = null;
       marker.current = null;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    applyBaseTiles(mapStyle);
+  }, [mapStyle]);
+
   async function search() {
     if (!query.trim()) return;
     setSearching(true);
-    setMessage('Searching address…');
+    setMessage('Searching location in India…');
     setResults([]);
     try {
       const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(query)}`
+        `https://nominatim.openstreetmap.org/search?format=json&countrycodes=in&limit=5&q=${encodeURIComponent(query)}`
       );
       const data = await res.json();
       if (!data.length) {
-        setMessage('No match found. Try a broader city/landmark or click the map directly.');
+        setMessage('No match found in India. Try a nearby town/city or click the map directly.');
       } else if (data.length === 1) {
         place(parseFloat(data[0].lat), parseFloat(data[0].lon), 16);
         setMessage('Pin placed! Drag the marker or click the map to fine-tune.');
@@ -122,7 +156,7 @@ export default function MapPicker({ value, onChange }) {
           <input
             type="text"
             value={query}
-            placeholder="Search address, neighborhood, or landmark (Nominatim)"
+            placeholder="Search village, area, city, or landmark in India"
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
@@ -170,8 +204,29 @@ export default function MapPicker({ value, onChange }) {
         </ul>
       )}
 
-      <div className="h-64 sm:h-80 w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-inner">
+      <div className="relative h-64 sm:h-80 w-full overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 shadow-inner">
         <div ref={el} className="h-full w-full" />
+        <div className="absolute right-3 top-3 z-[450] flex items-center gap-1 rounded-xl border border-white/20 bg-slate-950/80 p-1 text-xs font-semibold text-white shadow-lg backdrop-blur-md">
+          <Layers className="ml-1.5 mr-0.5 h-3.5 w-3.5 text-teal-300" />
+          <button
+            type="button"
+            onClick={() => setMapStyle('satellite')}
+            className={`rounded-lg px-2.5 py-1 transition-colors ${
+              mapStyle === 'satellite' ? 'bg-teal-500 text-slate-950' : 'text-slate-200 hover:bg-white/10'
+            }`}
+          >
+            Satellite
+          </button>
+          <button
+            type="button"
+            onClick={() => setMapStyle('street')}
+            className={`rounded-lg px-2.5 py-1 transition-colors ${
+              mapStyle === 'street' ? 'bg-teal-500 text-slate-950' : 'text-slate-200 hover:bg-white/10'
+            }`}
+          >
+            Street
+          </button>
+        </div>
       </div>
 
       <p className="flex items-center gap-1.5 text-xs text-slate-500">
@@ -180,7 +235,7 @@ export default function MapPicker({ value, onChange }) {
           {message ||
             (value
               ? `Pin set at ${value.lat.toFixed(5)}, ${value.lng.toFixed(5)} (click or drag to adjust)`
-              : 'Click anywhere on the map or search an address to drop the property pin.')}
+              : 'Click anywhere on the India satellite map or search a location to drop the pin.')}
         </span>
       </p>
     </div>

@@ -90,17 +90,6 @@ export default function AdminPage() {
     }
   }
 
-  async function setRole(id, role) {
-    const { error: err } = await supabase.from('profiles').update({ role }).eq('id', id);
-    if (err) {
-      setError(err.message);
-      toast(err.message, 'error');
-    } else {
-      toast(`User role updated to ${role}.`, 'success');
-      load();
-    }
-  }
-
   if (loading) {
     return (
       <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
@@ -158,7 +147,7 @@ export default function AdminPage() {
           <div>
             <h1 className="font-display text-2xl font-bold text-slate-900 sm:text-3xl">Admin Panel</h1>
             <p className="text-sm text-slate-500">
-              Approve listings, manage user roles, and monitor platform inquiries.
+              Approve listings, view registered clients, and monitor platform inquiries.
             </p>
           </div>
         </div>
@@ -412,15 +401,15 @@ export default function AdminPage() {
                     Joined {new Date(u.created_at).toLocaleDateString()}
                   </p>
                 </div>
-                <select
-                  value={u.role}
-                  disabled={u.id === user.id}
-                  onChange={(e) => setRole(u.id, e.target.value)}
-                  className="shrink-0 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 disabled:bg-slate-100 disabled:text-slate-400"
+                <span
+                  className={`shrink-0 inline-flex items-center rounded-full border px-3 py-1 text-xs font-semibold ${
+                    u.role === 'admin'
+                      ? 'border-amber-300 bg-amber-50 text-amber-800'
+                      : 'border-slate-200 bg-slate-100 text-slate-700'
+                  }`}
                 >
-                  <option value="user">User</option>
-                  <option value="admin">Admin</option>
-                </select>
+                  {u.role === 'admin' ? 'Admin' : 'Client'}
+                </span>
               </div>
             ))}
           </div>
@@ -459,15 +448,15 @@ export default function AdminPage() {
                       {new Date(u.created_at).toLocaleDateString()}
                     </td>
                     <td className="px-4 py-3">
-                      <select
-                        value={u.role}
-                        disabled={u.id === user.id}
-                        onChange={(e) => setRole(u.id, e.target.value)}
-                        className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 disabled:bg-slate-100 disabled:text-slate-400"
+                      <span
+                        className={`inline-flex items-center rounded-full border px-3 py-0.5 text-xs font-semibold ${
+                          u.role === 'admin'
+                            ? 'border-amber-300 bg-amber-50 text-amber-800'
+                            : 'border-slate-200 bg-slate-100 text-slate-700'
+                        }`}
                       >
-                        <option value="user">User</option>
-                        <option value="admin">Admin</option>
-                      </select>
+                        {u.role === 'admin' ? 'Admin' : 'Client'}
+                      </span>
                     </td>
                   </tr>
                 ))}

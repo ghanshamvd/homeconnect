@@ -2,6 +2,7 @@ import './globals.css';
 import 'leaflet/dist/leaflet.css';
 import Navbar from '@/components/Navbar';
 import { ToastProvider } from '@/components/ToastProvider';
+import PropertyAssistant from '@/components/PropertyAssistant';
 
 export const metadata = {
   title: 'HomeConnect — Buy, Sell & Rent Properties',
@@ -22,6 +23,7 @@ export default function RootLayout({ children }) {
         <ToastProvider>
           <Navbar />
           <main className="flex-1">{children}</main>
+          <PropertyAssistant />
         </ToastProvider>
       </body>
     </html>
